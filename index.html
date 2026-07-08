@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
+<title>منصة الألعاب الجماعية</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;700;800&family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<style>
+  :root{
+    --bg: #16213E;
+    --surface: #1F2B4D;
+    --surface-2: #253357;
+    --ink: #F5F1E6;
+    --ink-dim: #B9C2D9;
+    --gold: #E8B44A;
+    --gold-dim: #7A652E;
+    --line: #33426E;
+    --danger: #E0667A;
+    --ok: #7CB86B;
+    --c-human: #E0667A;
+    --c-animal: #C9974B;
+    --c-plant: #7CB86B;
+    --c-object: #8A93A6;
+    --c-country: #5B9BD5;
+    --radius: 16px;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background: radial-gradient(1200px 800px at 50% -10%, #1c2a4d 0%, var(--bg) 55%);
+    color: var(--ink);
+    font-family:'Tajawal', sans-serif;
+    min-height:100vh;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #app{ max-width: 560px; margin: 0 auto; padding: 16px 14px 60px; min-height:100vh; }
+  h1,h2,h3{ font-family:'Cairo', sans-serif; margin:0; }
+  .topbar{ display:flex; align-items:center; justify-content:space-between; padding: 6px 2px 16px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+  .topbar .brand{ font-size:20px; font-weight:800; color:var(--ink); display:flex; align-items:center; gap:8px; }
+  .topbar .brand .dot{ width:10px;height:10px;border-radius:50%;background:var(--gold); box-shadow:0 0 10px var(--gold); }
+  .room-chip{ font-size:12px; color:var(--ink-dim); background:var(--surface); border:1px solid var(--line); padding:5px 10px; border-radius:999px; font-family:'Cairo', sans-serif; letter-spacing:1px; cursor:pointer; }
+  .card{ background: var(--surface); border:1px solid var(--line); border-radius: var(--radius); padding: 18px; margin-bottom: 14px; }
+  label{ display:block; font-size:13px; color:var(--ink-dim); margin-bottom:6px; font-weight:500; }
+  input[type=text],input[type=password],input[type=email]{
+    width:100%; padding:12px 14px; border-radius:10px; border:1px solid var(--line);
+    background:var(--surface-2); color:var(--ink); font-family:'Tajawal', sans-serif; font-size:16px; outline:none;
+  }
+  input:focus{ border-color: var(--gold); }
+  .btn{ display:inline-flex; align-items:center; justify-content:center; gap:8px; padding: 12px 18px; border-radius: 12px; border:none; cursor:pointer; font-family:'Cairo', sans-serif; font-weight:700; font-size:15px; transition: transform .12s ease, filter .12s ease; }
+  .btn:active{ transform: scale(0.97); }
+  .btn-primary{ background: var(--gold); color:#1A1200; }
+  .btn-primary:hover{ filter:brightness(1.06); }
+  .btn-ghost{ background: var(--surface-2); color:var(--ink); border:1px solid var(--line); }
+  .btn-danger{ background: transparent; color:var(--danger); border:1px solid var(--danger); }
+  .btn-block{ width:100%; }
+  .btn:disabled{ opacity:.4; cursor:not-allowed; }
+  .muted{ color:var(--ink-dim); font-size:13px; }
+  .error-text{ color:var(--danger); font-size:13px; margin-top:8px; }
+  .link-text{ color:var(--gold); cursor:pointer; text-decoration:underline; font-size:13px; }
+
+  .medallion-wrap{ display:flex; flex-direction:column; align-items:center; padding: 10px 0 4px; }
+  .medallion{ width:100px; height:100px; border-radius:50%; background: radial-gradient(circle at 35% 30%, #ffe6a8, var(--gold) 55%, #a9781f 100%);
+    display:flex; align-items:center; justify-content:center; box-shadow: 0 8px 24px rgba(232,180,74,0.35), inset 0 0 0 4px rgba(255,255,255,0.25);
+    font-family:'Cairo', sans-serif; font-weight:800; font-size:44px; color:#1A1200; animation: reveal .5s cubic-bezier(.2,.9,.3,1.2); }
+  @keyframes reveal{ 0%{ transform: scale(.4) rotate(-40deg); opacity:0; } 100%{ transform: scale(1) rotate(0); opacity:1; } }
+  .medallion-label{ margin-top:10px; font-size:13px; color:var(--ink-dim); }
+  .medallion.small{ width:70px; height:70px; font-size:30px; }
+
+  .letters-grid{ display:grid; grid-template-columns: repeat(6, 1fr); gap:8px; margin-top:12px; }
+  .letter-btn{ aspect-ratio: 1; border-radius:10px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink); font-family:'Cairo',sans-serif; font-weight:700; font-size:18px; cursor:pointer; }
+  .letter-btn:hover{ border-color: var(--gold); }
+  .letter-btn.used{ opacity:.25; text-decoration: line-through; cursor:not-allowed; }
+
+  .cat-row{ display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+  .cat-tab{ flex:0 0 78px; font-family:'Cairo',sans-serif; font-weight:700; font-size:13px; padding:8px 6px; border-radius:8px; text-align:center; color:#111; }
+  .cat-row input{ flex:1; }
+  .status-icon{ flex:0 0 22px; text-align:center; font-size:16px; }
+
+  .progress-line{ display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+  .player-chip{ font-size:12px; padding:5px 10px; border-radius:999px; background:var(--surface-2); border:1px solid var(--line); display:flex; align-items:center; gap:5px; }
+  .player-chip.done{ border-color: var(--c-plant); color: var(--c-plant); }
+
+  table.review{ width:100%; border-collapse:collapse; font-size:13px; }
+  table.review th, table.review td{ padding:8px 6px; border-bottom:1px solid var(--line); text-align:center; vertical-align:middle;}
+  table.review th{ font-family:'Cairo',sans-serif; font-size:12px; color:var(--ink-dim); font-weight:700; }
+  table.review td.wordcell{ text-align:right; font-weight:500; }
+  .point-badge{ display:inline-block; min-width:34px; padding:6px 4px; border-radius:8px; font-family:'Cairo',sans-serif; font-weight:800; cursor:pointer; border:1px solid var(--line); background:var(--surface-2); }
+  .point-badge.p10{ background: rgba(124,184,107,0.18); color:var(--c-plant); border-color:var(--c-plant); }
+  .point-badge.p5{ background: rgba(232,180,74,0.15); color:var(--gold); border-color:var(--gold); }
+  .point-badge.p0{ background: rgba(224,102,122,0.12); color:var(--danger); border-color:var(--danger); }
+
+  .tabs{ display:flex; gap:6px; margin-bottom:12px; }
+  .tab-btn{ flex:1; padding:10px; border-radius:10px; border:1px solid var(--line); background:var(--surface); color:var(--ink-dim); font-family:'Cairo',sans-serif; font-weight:700; cursor:pointer; font-size:13px; }
+  .tab-btn.active{ background: var(--surface-2); color:var(--gold); border-color:var(--gold); }
+
+  .score-table{ width:100%; border-collapse:collapse; font-size:13px; }
+  .score-table th,.score-table td{ padding:7px 5px; text-align:center; border-bottom:1px solid var(--line); }
+  .score-table th{ color:var(--ink-dim); font-family:'Cairo',sans-serif; font-size:11px; }
+  .score-table td.total{ font-weight:800; color:var(--gold); }
+
+  .leader-row{ display:flex; align-items:center; justify-content:space-between; padding:10px 8px; border-radius:10px; margin-bottom:6px; background:var(--surface-2); }
+  .leader-rank{ width:26px; height:26px; border-radius:50%; background:var(--gold); color:#1A1200; font-family:'Cairo',sans-serif; font-weight:800; display:flex; align-items:center; justify-content:center; font-size:13px; margin-left:10px; }
+
+  .countdown{ font-family:'Cairo',sans-serif; font-size:44px; font-weight:800; color:var(--gold); text-align:center; }
+
+  .toggle-row{ display:flex; align-items:center; justify-content:space-between; }
+  .switch{ position:relative; width:44px; height:24px; }
+  .switch input{ display:none; }
+  .slider{ position:absolute; inset:0; background:var(--surface-2); border:1px solid var(--line); border-radius:999px; cursor:pointer; transition:.2s; }
+  .slider:before{ content:""; position:absolute; width:18px; height:18px; border-radius:50%; background:var(--ink-dim); top:2px; right:2px; transition:.2s; }
+  input:checked + .slider{ background: var(--gold-dim); border-color:var(--gold); }
+  input:checked + .slider:before{ transform: translateX(-20px); background: var(--gold); }
+
+  .footer-note{ text-align:center; font-size:11px; color:var(--ink-dim); margin-top:20px; opacity:.7; }
+  ::placeholder{ color:#6d7899; }
+
+  .mode-switch{ display:flex; gap:8px; margin-bottom:16px; }
+  .mode-switch button{ flex:1; padding:10px; border-radius:10px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink-dim); font-family:'Cairo',sans-serif; font-weight:700; cursor:pointer; }
+  .mode-switch button.active{ background:var(--gold); color:#1A1200; border-color:var(--gold); }
+
+  .games-grid{ display:grid; grid-template-columns: 1fr 1fr; gap:12px; }
+  .game-card{ background:var(--surface-2); border:1px solid var(--line); border-radius:14px; padding:16px 10px; text-align:center; cursor:pointer; }
+  .game-card:hover{ border-color:var(--gold); }
+  .game-card.disabled{ opacity:.4; cursor:not-allowed; }
+  .game-card .icon{ font-size:34px; margin-bottom:8px; }
+  .game-card .title{ font-family:'Cairo',sans-serif; font-weight:700; font-size:14px; }
+  .game-card .sub{ font-size:11px; color:var(--ink-dim); margin-top:4px; }
+
+  .member-row{ display:flex; align-items:center; gap:8px; padding:8px; border-bottom:1px solid var(--line); font-size:14px; }
+  .avatar{ width:28px; height:28px; border-radius:50%; background:var(--gold); color:#1A1200; display:flex; align-items:center; justify-content:center; font-family:'Cairo',sans-serif; font-weight:800; font-size:12px; }
+  .recent-room-row{ display:flex; align-items:center; justify-content:space-between; padding:10px; background:var(--surface-2); border-radius:10px; margin-bottom:8px; cursor:pointer; }
+  .recent-room-row:hover{ border:1px solid var(--gold); }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script>
+(function(){
+
+/* ================= GLOBAL APP STATE ================= */
+let screen = 'auth';        // auth | dashboard | room | game_letters
+let authMode = 'login';     // login | signup
+let account = null;         // {id, name, identifier}
+let currentRoom = null;     // {code, name}
+let authError = '';
+let roomError = '';
+let roomPollTimer = null;
+let roomLive = null;        // live shared room object (members etc.)
+
+const GAMES = [
+  {id:'letters', name:'لعبة الحروف', icon:'🔤', sub:'إنسان-حيوان-نبات-جماد-بلاد', enabled:true},
+  {id:'soon1', name:'قريبًا', icon:'🎲', sub:'لعبة جديدة', enabled:false},
+  {id:'soon2', name:'قريبًا', icon:'🎯', sub:'لعبة جديدة', enabled:false},
+  {id:'soon3', name:'قريبًا', icon:'🃏', sub:'لعبة جديدة', enabled:false},
+];
+
+/* ================= FIREBASE CONFIG =================
+   1) Create a free project at https://console.firebase.google.com
+   2) Enable "Firestore Database" (Build > Firestore Database > Create database)
+   3) In the Firestore "Rules" tab, use (open, no auth backing this app):
+        rules_version = '2';
+        service cloud.firestore {
+          match /databases/{database}/documents {
+            match /kv/{docId} { allow read, write: if true; }
+          }
+        }
+   4) Project settings (gear icon) > General > "Your apps" > Add app > Web (</>)
+   5) Copy the config object it gives you and paste the values below.
+================================================================= */
+const firebaseConfig = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+  projectId: "YOUR_PROJECT_ID",
+  storageBucket: "YOUR_PROJECT_ID.appspot.com",
+  messagingSenderId: "YOUR_SENDER_ID",
+  appId: "YOUR_APP_ID"
+};
+
+let db = null;
+let STORAGE_AVAILABLE = false;
+try{
+  if(firebaseConfig.apiKey && firebaseConfig.apiKey !== 'YOUR_API_KEY'){
+    firebase.initializeApp(firebaseConfig);
+    db = firebase.firestore();
+    STORAGE_AVAILABLE = true;
+  }
+}catch(e){ STORAGE_AVAILABLE = false; }
+
+/* ================= STORAGE HELPERS (backed by Firestore) ================= */
+async function storageGet(key, shared){
+  if(!STORAGE_AVAILABLE) return null;
+  try{
+    const doc = await db.collection('kv').doc(key).get();
+    return doc.exists ? doc.data().value : null;
+  }catch(e){ return null; }
+}
+async function storageSet(key, value, shared){
+  if(!STORAGE_AVAILABLE) return false;
+  try{ await db.collection('kv').doc(key).set({ value, updatedAt: Date.now() }); return true; }catch(e){ return false; }
+}
+function storageBanner(){
+  if(STORAGE_AVAILABLE) return '';
+  return `<div class="card" style="border-color:var(--danger);">
+    <p style="color:var(--danger); font-weight:700; margin:0 0 6px;">⚠️ لم يتم إعداد قاعدة البيانات بعد</p>
+    <p class="muted" style="margin:0;">افتح ملف الصفحة، وابحث عن <code>firebaseConfig</code> في أول كود الجافاسكربت، واستبدل القيم بإعدادات مشروع Firebase الخاص بك (Firestore). راجع التعليمات المكتوبة فوق هذا المتغير مباشرة في الكود.</p>
+  </div>`;
+}
+async function sha256(str){
+  const enc = new TextEncoder().encode(str);
+  const buf = await crypto.subtle.digest('SHA-256', enc);
+  return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join('');
+}
+function normId(identifier){
+  return identifier.trim().toLowerCase().replace(/[\s\-\(\)]/g,'');
+}
+function genRoomCode(){
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let c='';
+  for(let i=0;i<5;i++) c += chars[Math.floor(Math.random()*chars.length)];
+  return c;
+}
+function uid(){
+  if(window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return 'u'+Math.random().toString(36).slice(2)+Date.now();
+}
+
+/* ================= AUTH ================= */
+async function signup(name, identifier, password){
+  authError = '';
+  name = (name||'').trim();
+  identifier = (identifier||'').trim();
+  if(!name || !identifier || !password){ authError = 'الرجاء تعبئة جميع الحقول.'; render(); return; }
+  const isEmail = identifier.includes('@');
+  const isPhone = /^\+?[0-9]{7,15}$/.test(identifier.replace(/[\s\-]/g,''));
+  if(!isEmail && !isPhone){ authError = 'أدخل بريدًا إلكترونيًا صحيحًا أو رقم جوال صحيح.'; render(); return; }
+  const key = 'account:' + normId(identifier);
+  const existing = await storageGet(key, true);
+  if(existing){ authError = 'هذا البريد/الجوال مسجّل مسبقًا. جرّب تسجيل الدخول.'; render(); return; }
+  const passHash = await sha256(password);
+  const rec = { id: uid(), name, identifier, passHash, recentRooms: [], createdAt: Date.now() };
+  await storageSet(key, JSON.stringify(rec), true);
+  account = { id: rec.id, name: rec.name, identifier: rec.identifier };
+  await goDashboard();
+}
+
+async function login(identifier, password){
+  authError = '';
+  identifier = (identifier||'').trim();
+  if(!identifier || !password){ authError = 'الرجاء تعبئة جميع الحقول.'; render(); return; }
+  const key = 'account:' + normId(identifier);
+  const raw = await storageGet(key, true);
+  if(!raw){ authError = 'لا يوجد حساب بهذا البريد/الجوال.'; render(); return; }
+  const rec = JSON.parse(raw);
+  const passHash = await sha256(password);
+  if(passHash !== rec.passHash){ authError = 'كلمة المرور غير صحيحة.'; render(); return; }
+  account = { id: rec.id, name: rec.name, identifier: rec.identifier };
+  await goDashboard();
+}
+
+function logout(){
+  stopRoomPolling();
+  account = null; currentRoom = null; roomLive = null;
+  screen = 'auth'; authMode = 'login'; authError='';
+  render();
+}
+
+/* ================= ROOMS ================= */
+async function addRecentRoom(code, name){
+  const key = 'account:' + normId(account.identifier);
+  const raw = await storageGet(key, true);
+  if(!raw) return;
+  const rec = JSON.parse(raw);
+  rec.recentRooms = (rec.recentRooms||[]).filter(r=>r.code!==code);
+  rec.recentRooms.unshift({code, name});
+  rec.recentRooms = rec.recentRooms.slice(0,5);
+  await storageSet(key, JSON.stringify(rec), true);
+}
+
+async function createRoom(name){
+  roomError = '';
+  name = (name||'').trim() || 'غرفتنا';
+  const code = genRoomCode();
+  const room = { code, name, hostId: account.id, members: {}, createdAt: Date.now() };
+  room.members[account.id] = account.name;
+  const ok = await storageSet('room:'+code, JSON.stringify(room), true);
+  if(!ok){
+    roomError = STORAGE_AVAILABLE
+      ? 'تعذّر إنشاء الغرفة، حاول مرة أخرى.'
+      : 'تعذّر إنشاء الغرفة لأن ميزة الحفظ المشترك غير متاحة في هذا العرض (افتح الملف داخل Claude).';
+    render();
+    return;
+  }
+  await addRecentRoom(code, name);
+  currentRoom = { code, name };
+  enterRoomScreen();
+}
+
+async function joinRoomByCode(code){
+  roomError = '';
+  code = (code||'').trim().toUpperCase();
+  if(!code){ roomError = 'أدخل رمز الغرفة.'; render(); return; }
+  const raw = await storageGet('room:'+code, true);
+  if(!raw){ roomError = 'لا توجد غرفة بهذا الرمز.'; render(); return; }
+  const room = JSON.parse(raw);
+  room.members[account.id] = account.name;
+  await storageSet('room:'+code, JSON.stringify(room), true);
+  await addRecentRoom(code, room.name);
+  currentRoom = { code, name: room.name };
+  enterRoomScreen();
+}
+
+function enterRoomScreen(){
+  screen = 'room';
+  render();
+  startRoomPolling();
+}
+
+async function pollRoom(){
+  if(!currentRoom) return;
+  const raw = await storageGet('room:'+currentRoom.code, true);
+  if(raw) roomLive = JSON.parse(raw);
+  if(screen === 'room') render();
+}
+function startRoomPolling(){
+  stopRoomPolling();
+  pollRoom();
+  roomPollTimer = setInterval(pollRoom, 2500);
+}
+function stopRoomPolling(){
+  if(roomPollTimer) clearInterval(roomPollTimer);
+  roomPollTimer = null;
+}
+
+async function leaveRoom(){
+  if(currentRoom){
+    const raw = await storageGet('room:'+currentRoom.code, true);
+    if(raw){
+      const room = JSON.parse(raw);
+      delete room.members[account.id];
+      await storageSet('room:'+currentRoom.code, JSON.stringify(room), true);
+    }
+  }
+  stopRoomPolling();
+  currentRoom = null; roomLive = null;
+  await goDashboard();
+}
+
+function copyRoomCode(){
+  if(!currentRoom) return;
+  navigator.clipboard && navigator.clipboard.writeText(currentRoom.code).catch(()=>{});
+  const chip = document.getElementById('roomCodeChip');
+  if(chip){ const old = chip.textContent; chip.textContent = 'تم النسخ ✔'; setTimeout(()=>chip.textContent=old, 1200); }
+}
+
+/* ================= GAME LAUNCH ================= */
+function enterGame(gameId){
+  const g = GAMES.find(x=>x.id===gameId);
+  if(!g || !g.enabled) return;
+  if(gameId === 'letters'){
+    screen = 'game_letters';
+    LG.myId = account.id;
+    LG.myName = account.name;
+    LG.roomCode = currentRoom.code;
+    render();       // paint the game shell (creates #gameRoot) first...
+    LG.init();       // ...then let the game module load its state into it
+  }
+}
+function backToRoom(){
+  LG.stopPolling();
+  screen = 'room';
+  render();
+}
+
+/* ================= RENDER ROOT ================= */
+function render(){
+  const app = document.getElementById('app');
+  if(screen === 'auth'){ app.innerHTML = renderAuth(); bindAuth(); return; }
+  if(screen === 'dashboard'){ app.innerHTML = renderShell(renderDashboard()); bindDashboard(); bindShell(); return; }
+  if(screen === 'room'){ app.innerHTML = renderShell(renderRoom()); bindRoom(); bindShell(); return; }
+  if(screen === 'game_letters'){ app.innerHTML = renderShell('<div id="gameRoot"></div>'); bindShell(); LG.render(true); return; }
+}
+
+function renderShell(inner){
+  return `
+    <div class="topbar">
+      <div class="brand"><span class="dot"></span> منصة الألعاب</div>
+      <div style="display:flex; gap:8px; align-items:center;">
+        ${currentRoom ? `<span class="room-chip" id="roomCodeChip" onclick="__copyRoom()">غرفة: ${currentRoom.code}</span>` : ''}
+        <span class="room-chip" onclick="__logout()">${account?account.name:''} • خروج</span>
+      </div>
+    </div>
+    ${storageBanner()}
+    ${inner}
+    <div class="footer-note">حساباتكم وغرفكم محفوظة على مستوى هذا التطبيق فقط، وهذا نظام مبسّط لمجموعات الأصدقاء وليس بديلاً عن أنظمة الحسابات الحساسة — تجنبوا استخدام كلمة مرور تستخدمونها في حسابات مهمة أخرى.</div>
+  `;
+}
+function bindShell(){
+  window.__copyRoom = copyRoomCode;
+  window.__logout = ()=>{ if(confirm('تسجيل الخروج؟')) logout(); };
+}
+
+/* ================= AUTH SCREEN ================= */
+function renderAuth(){
+  return `
+  <div style="max-width:420px;margin:40px auto 0;">
+    <div class="medallion-wrap">
+      <div class="medallion">🎉</div>
+      <div class="medallion-label">منصة الألعاب الجماعية</div>
+    </div>
+    ${storageBanner()}
+    <div class="card">
+      <div class="mode-switch">
+        <button id="modeLogin" class="${authMode==='login'?'active':''}">تسجيل الدخول</button>
+        <button id="modeSignup" class="${authMode==='signup'?'active':''}">حساب جديد</button>
+      </div>
+      ${authMode==='signup' ? `
+        <label>الاسم</label>
+        <input type="text" id="suName" placeholder="مثال: سارة" maxlength="30">
+        <div style="height:12px"></div>
+      ` : ''}
+      <label>البريد الإلكتروني أو رقم الجوال</label>
+      <input type="text" id="idInput" placeholder="example@mail.com أو 05xxxxxxxx" autocomplete="username">
+      <div style="height:12px"></div>
+      <label>كلمة المرور</label>
+      <input type="password" id="pwInput" placeholder="••••••••" autocomplete="${authMode==='signup'?'new-password':'current-password'}">
+      <div style="height:16px"></div>
+      <button class="btn btn-primary btn-block" id="submitAuth">${authMode==='login'?'دخول':'إنشاء الحساب'}</button>
+      ${authError ? `<div class="error-text">${authError}</div>` : ''}
+    </div>
+  </div>`;
+}
+function bindAuth(){
+  document.getElementById('modeLogin').onclick = ()=>{ authMode='login'; authError=''; render(); };
+  document.getElementById('modeSignup').onclick = ()=>{ authMode='signup'; authError=''; render(); };
+  document.getElementById('submitAuth').onclick = ()=>{
+    const idf = document.getElementById('idInput').value;
+    const pw = document.getElementById('pwInput').value;
+    if(authMode==='signup'){
+      const name = document.getElementById('suName').value;
+      signup(name, idf, pw);
+    } else {
+      login(idf, pw);
+    }
+  };
+}
+
+/* ================= DASHBOARD ================= */
+let dashRecent = [];
+async function fetchRecentRooms(){
+  const key = 'account:' + normId(account.identifier);
+  const raw = await storageGet(key, true);
+  dashRecent = raw ? (JSON.parse(raw).recentRooms || []) : [];
+}
+async function goDashboard(){
+  await fetchRecentRooms();
+  screen = 'dashboard';
+  render();
+}
+function renderDashboard(){
+  return `
+  <div class="card">
+    <h3>مرحبًا، ${account.name} 👋</h3>
+    <p class="muted">أنشئ غرفة جديدة لمجموعتك أو انضم إلى غرفة موجودة.</p>
+  </div>
+  <div class="card">
+    <label>إنشاء غرفة جديدة</label>
+    <input type="text" id="newRoomName" placeholder="اسم الغرفة (مثال: سهرة الخميس)">
+    <div style="height:10px"></div>
+    <button class="btn btn-primary btn-block" id="createRoomBtn">إنشاء الغرفة</button>
+    ${roomError ? `<div class="error-text">${roomError}</div>` : ''}
+  </div>
+  <div class="card">
+    <label>الانضمام إلى غرفة برمز</label>
+    <input type="text" id="joinRoomCode" placeholder="مثال: A1B2C" style="text-transform:uppercase;">
+    <div style="height:10px"></div>
+    <button class="btn btn-ghost btn-block" id="joinRoomBtn">انضمام</button>
+  </div>
+  ${dashRecent.length ? `
+  <div class="card">
+    <label>غرف زرتها مؤخرًا</label>
+    ${dashRecent.map(r=>`<div class="recent-room-row" data-code="${r.code}">
+        <div>${r.name} <span class="muted">(${r.code})</span></div>
+        <div class="muted">دخول ←</div>
+      </div>`).join('')}
+  </div>` : ''}
+  `;
+}
+function bindDashboard(){
+  document.getElementById('createRoomBtn').onclick = ()=> createRoom(document.getElementById('newRoomName').value);
+  document.getElementById('joinRoomBtn').onclick = ()=> joinRoomByCode(document.getElementById('joinRoomCode').value);
+  document.querySelectorAll('.recent-room-row').forEach(r=>{
+    r.onclick = ()=> joinRoomByCode(r.dataset.code);
+  });
+}
+
+/* ================= ROOM SCREEN ================= */
+function renderRoom(){
+  const members = roomLive ? Object.values(roomLive.members||{}) : [account.name];
+  return `
+  <div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <h3>${currentRoom.name}</h3>
+      <span class="room-chip" onclick="__copyRoom()" id="roomCodeChip2">شارك الرمز: ${currentRoom.code}</span>
+    </div>
+    <p class="muted" style="margin-top:8px;">الأعضاء (${members.length}):</p>
+    ${members.map(n=>`<div class="member-row"><span class="avatar">${(n||'?').trim()[0]||'?'}</span> ${n}</div>`).join('')}
+    <button class="btn btn-danger btn-block" id="leaveRoomBtn" style="margin-top:14px;">مغادرة الغرفة</button>
+  </div>
+  <div class="card">
+    <h3 style="margin-bottom:12px;">اختر لعبة</h3>
+    <div class="games-grid">
+      ${GAMES.map(g=>`
+        <div class="game-card ${g.enabled?'':'disabled'}" data-game="${g.id}">
+          <div class="icon">${g.icon}</div>
+          <div class="title">${g.name}</div>
+          <div class="sub">${g.sub}</div>
+        </div>
+      `).join('')}
+    </div>
+  </div>
+  `;
+}
+function bindRoom(){
+  document.getElementById('leaveRoomBtn').onclick = ()=>{ if(confirm('هل تريد مغادرة الغرفة؟')) leaveRoom(); };
+  document.querySelectorAll('.game-card').forEach(c=>{
+    c.onclick = ()=> enterGame(c.dataset.game);
+  });
+  const chip2 = document.getElementById('roomCodeChip2');
+  if(chip2) chip2.onclick = copyRoomCode;
+}
+
+/* ================================================================
+   LG = "Letters Game" module — لعبة الحروف, wired to account/room
+   ================================================================ */
+const LG = (function(){
+  const CATS = [
+    {key:'human',  label:'إنسان', color:'var(--c-human)'},
+    {key:'animal', label:'حيوان', color:'var(--c-animal)'},
+    {key:'plant',  label:'نبات',  color:'var(--c-plant)'},
+    {key:'object', label:'جماد',  color:'var(--c-object)'},
+    {key:'country',label:'بلاد',  color:'var(--c-country)'},
+  ];
+  const LETTERS = ['ا','ب','ت','ث','ج','ح','خ','د','ذ','ر','ز','س','ش','ص','ض','ط','ظ','ع','غ','ف','ق','ك','ل','م','ن','ه','و','ي'];
+  const COOLDOWN_MS = 30000;
+
+  let myId=null, myName='', roomCode='';
+  let state = null;
+  let pollTimer = null;
+  let scoreTab = 'mine';
+  let lastStructureKey = null;
+  let myDraft = {human:'',animal:'',plant:'',object:'',country:''};
+  let draftTimer = null;
+
+  function defaultState(){
+    return { players:{}, status:'idle', letter:null, usedLetters:[], entries:{}, reviewPoints:{}, scores:{}, autoCorrect:true, cooldownEndsAt:null, chooserName:null, updatedAt:Date.now() };
+  }
+  function key(){ return 'letters_game:' + roomCode; }
+
+  async function loadState(force){
+    const raw = await storageGet(key(), true);
+    if(raw){ try{ state = JSON.parse(raw); }catch(e){ state = defaultState(); } }
+    else if(!state){ state = defaultState(); }
+    ensureMe();
+    render(force);
+  }
+  async function saveState(){ state.updatedAt = Date.now(); await storageSet(key(), JSON.stringify(state), true); }
+  function ensureMe(){
+    if(!state.players[myId]) state.players[myId] = { name: myName };
+    else if(state.players[myId].name !== myName) state.players[myId].name = myName;
+  }
+
+  async function init(){
+    myDraft = {human:'',animal:'',plant:'',object:'',country:''};
+    lastStructureKey = null;
+    await loadState(true);
+    state.players[myId] = { name: myName };
+    await saveState();
+    startPolling();
+  }
+  function startPolling(){ stopPolling(); pollTimer = setInterval(()=>loadState(false), 2200); }
+  function stopPolling(){ if(pollTimer) clearInterval(pollTimer); pollTimer = null; }
+
+  async function pickLetter(letter){
+    await loadState(false);
+    if(state.status !== 'idle'){ render(true); return; }
+    state.status='playing'; state.letter=letter; state.usedLetters.push(letter);
+    state.entries={}; state.reviewPoints={}; state.chooserName=myName;
+    await saveState(); render(true);
+  }
+  function onDraftChange(catKey,val){
+    myDraft[catKey]=val;
+    if(draftTimer) clearTimeout(draftTimer);
+    draftTimer = setTimeout(pushMyEntry, 500);
+    updateMyStopButton();
+  }
+  async function pushMyEntry(){
+    if(!state.entries) state.entries={};
+    const done = CATS.every(c=>(myDraft[c.key]||'').trim().length>0);
+    state.entries[myId] = Object.assign({}, myDraft, {done});
+    await saveState();
+  }
+  function updateMyStopButton(){
+    const btn = document.getElementById('stopBtn'); if(!btn) return;
+    btn.disabled = !CATS.every(c=>(myDraft[c.key]||'').trim().length>0);
+  }
+  async function requestStop(){
+    await pushMyEntry(); await loadState(false);
+    if(state.status !== 'playing'){ render(true); return; }
+    state.status='reviewing'; state.reviewPoints={};
+    Object.keys(state.players).forEach(pid=>{ state.reviewPoints[pid]={}; CATS.forEach(c=>state.reviewPoints[pid][c.key]=null); });
+    await saveState(); render(true);
+  }
+  function cyclePoint(pid,catKey){
+    const cur = state.reviewPoints[pid][catKey];
+    const next = cur===null||cur===undefined?10:(cur===10?5:(cur===5?0:10));
+    state.reviewPoints[pid][catKey]=next; saveState(); render(true);
+  }
+  async function runAutoCorrect(){
+    const btn = document.getElementById('autoBtn');
+    if(btn){ btn.disabled=true; btn.textContent='جارِ التصحيح...'; }
+    try{
+      const payload = {
+        letter: state.letter,
+        players: Object.keys(state.entries).map(pid=>({
+          id: pid, name: (state.players[pid]||{}).name||'؟',
+          words: { 'إنسان': state.entries[pid].human||'', 'حيوان': state.entries[pid].animal||'', 'نبات': state.entries[pid].plant||'', 'جماد': state.entries[pid].object||'', 'بلاد': state.entries[pid].country||'' }
+        }))
+      };
+      const prompt = `أنت مصحح للعبة "الحروف" (إنسان-حيوان-نبات-جماد-بلاد). الحرف: "${payload.letter}".
+لكل فئة، قيّم كل كلمة: فارغة/لا تبدأ بالحرف/غير صحيحة أو غير مناسبة للفئة = 0. صحيحة وفريدة = 10. صحيحة ومكررة بين لاعبين أو أكثر = 5 لكل من كررها.
+بيانات اللاعبين (JSON): ${JSON.stringify(payload.players)}
+أجب فقط بكائن JSON بدون أي نص إضافي: {"results": [ {"id": "<id>", "points": {"human":0|5|10,"animal":0|5|10,"plant":0|5|10,"object":0|5|10,"country":0|5|10}} ] }`;
+      const response = await fetch("https://api.anthropic.com/v1/messages", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({ model:"claude-sonnet-4-6", max_tokens:1000, messages:[{role:"user",content:prompt}] })
+      });
+      const data = await response.json();
+      const text = (data.content||[]).map(b=>b.text||'').join('\n');
+      const parsed = JSON.parse(text.replace(/```json|```/g,'').trim());
+      parsed.results.forEach(r=>{
+        if(!state.reviewPoints[r.id]) state.reviewPoints[r.id]={};
+        CATS.forEach(c=>{ const v=r.points[c.key]; state.reviewPoints[r.id][c.key]=(v===0||v===5||v===10)?v:0; });
+      });
+      await saveState(); render(true);
+    }catch(e){
+      alert('تعذّر التصحيح التلقائي. الرجاء التصحيح يدويًا بالضغط على الشارات.');
+      if(btn){ btn.disabled=false; btn.textContent='تصحيح تلقائي بالذكاء الاصطناعي'; }
+    }
+  }
+  async function confirmResults(){
+    const anyNull = Object.values(state.reviewPoints).some(p=>CATS.some(c=>p[c.key]===null||p[c.key]===undefined));
+    if(anyNull){ if(!confirm('لا تزال هناك خانات غير مصححة (ستُحتسب صفرًا). اعتماد الآن؟')) return; }
+    Object.keys(state.players).forEach(pid=>{
+      const pts = state.reviewPoints[pid]||{};
+      const entry = state.entries[pid]||{human:'',animal:'',plant:'',object:'',country:''};
+      let total=0; CATS.forEach(c=>total+=(pts[c.key]||0));
+      if(!state.scores[pid]) state.scores[pid]={rounds:[],grandTotal:0};
+      state.scores[pid].rounds.push({ letter: state.letter,
+        entries:{human:entry.human||'',animal:entry.animal||'',plant:entry.plant||'',object:entry.object||'',country:entry.country||''},
+        points:{human:pts.human||0,animal:pts.animal||0,plant:pts.plant||0,object:pts.object||0,country:pts.country||0}, total });
+      state.scores[pid].grandTotal += total;
+    });
+    state.status='cooldown'; state.letter=null; state.entries={}; state.reviewPoints={}; state.cooldownEndsAt=Date.now()+COOLDOWN_MS;
+    myDraft = {human:'',animal:'',plant:'',object:'',country:''};
+    await saveState(); render(true);
+  }
+  async function endCooldown(){
+    await loadState(false);
+    if(state.status!=='cooldown'){ render(true); return; }
+    state.status='idle'; state.cooldownEndsAt=null; await saveState(); render(true);
+  }
+  async function toggleAutoCorrect(){ state.autoCorrect=!state.autoCorrect; await saveState(); render(true); }
+  async function resetGame(){
+    if(!confirm('سيتم مسح جميع النقاط والحروف المستخدمة (سيبقى اللاعبون). متأكد؟')) return;
+    const players=state.players, autoCorrect=state.autoCorrect;
+    state = defaultState(); state.players=players; state.autoCorrect=autoCorrect;
+    myDraft = {human:'',animal:'',plant:'',object:'',country:''};
+    await saveState(); render(true);
+  }
+
+  function render(force){
+    const root = document.getElementById('gameRoot');
+    if(!root) return;
+    const structureKey = state.status+'|'+state.letter+'|'+scoreTab;
+    if(!force && structureKey===lastStructureKey && state.status==='playing'){ updateProgressLine(); return; }
+    lastStructureKey = structureKey;
+    let inner = `
+      <div class="card" style="display:flex; justify-content:space-between; align-items:center;">
+        <h3>🔤 لعبة الحروف</h3>
+        <button class="btn btn-ghost" id="backRoomBtn">↩ رجوع للغرفة</button>
+      </div>
+      <div id="screenSlot"></div>
+      <div id="scoreSlot"></div>
+    `;
+    root.innerHTML = inner;
+    document.getElementById('backRoomBtn').onclick = backToRoom;
+    const slot = document.getElementById('screenSlot');
+    if(state.status==='idle'){ slot.innerHTML = screenIdle(); bindIdle(); }
+    else if(state.status==='playing'){ slot.innerHTML = screenPlaying(); bindPlaying(); }
+    else if(state.status==='reviewing'){ slot.innerHTML = screenReview(); bindReview(); }
+    else if(state.status==='cooldown'){ slot.innerHTML = screenCooldown(); bindCooldown(); }
+    document.getElementById('scoreSlot').innerHTML = screenScores();
+    bindScores();
+  }
+
+  function screenIdle(){
+    const used = state.usedLetters||[];
+    const remaining = LETTERS.filter(l=>!used.includes(l));
+    const names = Object.values(state.players).map(p=>p.name);
+    return `
+    <div class="card">
+      <div class="toggle-row" style="margin-bottom:12px;">
+        <div><h3>الإعدادات</h3><p class="muted">التصحيح التلقائي بالذكاء الاصطناعي</p></div>
+        <label class="switch"><input type="checkbox" id="autoToggle" ${state.autoCorrect?'checked':''}><span class="slider"></span></label>
+      </div>
+      <p class="muted">اللاعبون (${names.length}): ${names.join('، ')||'—'}</p>
+    </div>
+    <div class="card">
+      <h3 style="margin-bottom:10px;">اختر حرف الجولة الجديدة</h3>
+      ${remaining.length===0?'<p class="muted">تم استخدام جميع الحروف! أعد ضبط اللعبة من الأسفل.</p>':''}
+      <div class="letters-grid">${LETTERS.map(l=>`<button class="letter-btn ${used.includes(l)?'used':''}" data-letter="${l}" ${used.includes(l)?'disabled':''}>${l}</button>`).join('')}</div>
+    </div>
+    <div class="card"><button class="btn btn-danger btn-block" id="resetBtn">إعادة ضبط اللعبة بالكامل</button></div>`;
+  }
+  function bindIdle(){
+    document.querySelectorAll('.letter-btn:not([disabled])').forEach(b=>b.onclick=()=>pickLetter(b.dataset.letter));
+    const t=document.getElementById('autoToggle'); if(t) t.onchange=toggleAutoCorrect;
+    const r=document.getElementById('resetBtn'); if(r) r.onclick=resetGame;
+  }
+
+  function screenPlaying(){
+    const savedMine = (state.entries && state.entries[myId]) || null;
+    if(savedMine) CATS.forEach(c=>{ if(!myDraft[c.key]) myDraft[c.key]=savedMine[c.key]||''; });
+    const rows = CATS.map(c=>`
+      <div class="cat-row">
+        <div class="cat-tab" style="background:${c.color}">${c.label}</div>
+        <input type="text" data-cat="${c.key}" placeholder="كلمة تبدأ بـ ${state.letter}" value="${(myDraft[c.key]||'').replace(/"/g,'&quot;')}">
+        <div class="status-icon">${(myDraft[c.key]||'').trim()?'✅':'⬜'}</div>
+      </div>`).join('');
+    return `
+    <div class="medallion-wrap"><div class="medallion small">${state.letter}</div><div class="medallion-label">اختاره: ${state.chooserName||'—'}</div></div>
+    <div class="card">${rows}</div>
+    <div class="card">
+      <button class="btn btn-primary btn-block" id="stopBtn" disabled>طلب إيقاف الإدخال للجميع</button>
+      <p class="muted" style="margin-top:8px;">فعّل الزر بعد تعبئة كل الخانات الخمس.</p>
+      <div id="progressLine" class="progress-line">${progressLineHTML()}</div>
+    </div>`;
+  }
+  function progressLineHTML(){
+    return Object.keys(state.players).map(pid=>{
+      const e=(state.entries||{})[pid]; const done=e&&e.done; const name=state.players[pid].name;
+      return `<span class="player-chip ${done?'done':''}">${done?'✔':'…'} ${name}</span>`;
+    }).join('');
+  }
+  function updateProgressLine(){ const p=document.getElementById('progressLine'); if(p) p.innerHTML=progressLineHTML(); }
+  function bindPlaying(){
+    document.querySelectorAll('#screenSlot input[data-cat]').forEach(inp=>inp.addEventListener('input',()=>onDraftChange(inp.dataset.cat,inp.value)));
+    document.getElementById('stopBtn').onclick = requestStop;
+    updateMyStopButton();
+  }
+
+  function screenReview(){
+    const catHeaders = CATS.map(c=>`<th>${c.label}</th>`).join('');
+    const rows = Object.keys(state.players).map(pid=>{
+      const entry=(state.entries||{})[pid]||{}; const pts=(state.reviewPoints||{})[pid]||{}; const name=state.players[pid].name;
+      const cells = CATS.map(c=>{
+        const val=pts[c.key]; const cls=val===10?'p10':(val===5?'p5':(val===0?'p0':''));
+        return `<td><div style="font-size:12px;margin-bottom:4px;">${entry[c.key]||'<span class="muted">(فارغ)</span>'}</div><span class="point-badge ${cls}" data-pid="${pid}" data-cat="${c.key}">${val===null||val===undefined?'—':val}</span></td>`;
+      }).join('');
+      return `<tr><td class="wordcell" style="font-weight:700;">${name}</td>${cells}</tr>`;
+    }).join('');
+    return `
+    <div class="card">
+      <h3>مراجعة حرف "${state.letter}"</h3>
+      <p class="muted">اضغط أي شارة نقاط لتغييرها (0 ↔ 5 ↔ 10).</p>
+      <div style="overflow-x:auto;"><table class="review"><tr><th>اللاعب</th>${catHeaders}</tr>${rows}</table></div>
+    </div>
+    <div class="card">
+      ${state.autoCorrect?`<button class="btn btn-ghost btn-block" id="autoBtn" style="margin-bottom:10px;">تصحيح تلقائي بالذكاء الاصطناعي</button>`:''}
+      <button class="btn btn-primary btn-block" id="confirmBtn">اعتماد النتائج والمتابعة</button>
+    </div>`;
+  }
+  function bindReview(){
+    document.querySelectorAll('.point-badge').forEach(b=>b.onclick=()=>cyclePoint(b.dataset.pid,b.dataset.cat));
+    const a=document.getElementById('autoBtn'); if(a) a.onclick=runAutoCorrect;
+    document.getElementById('confirmBtn').onclick = confirmResults;
+  }
+
+  function screenCooldown(){
+    return `<div class="card" style="text-align:center;">
+      <h3>تم اعتماد النتائج ✅</h3><p class="muted">استعدوا للحرف التالي...</p>
+      <div class="countdown" id="cdNum">--</div>
+      <button class="btn btn-primary btn-block" id="readyBtn" style="margin-top:14px;" disabled>اختيار حرف جديد</button>
+    </div>`;
+  }
+  function bindCooldown(){
+    const btn = document.getElementById('readyBtn');
+    function tick(){
+      const remain = Math.max(0, Math.ceil((state.cooldownEndsAt-Date.now())/1000));
+      const numEl = document.getElementById('cdNum'); if(!numEl){ clearInterval(iv); return; }
+      numEl.textContent = remain;
+      if(remain<=0){ btn.disabled=false; btn.textContent='اختيار حرف جديد'; btn.onclick=endCooldown; clearInterval(iv); }
+    }
+    const iv = setInterval(tick,250); tick();
+  }
+
+  function screenScores(){
+    const tabs = `<div class="tabs">
+      <button class="tab-btn ${scoreTab==='mine'?'active':''}" data-tab="mine">جدولي</button>
+      <button class="tab-btn ${scoreTab==='leaderboard'?'active':''}" data-tab="leaderboard">الترتيب العام</button>
+    </div>`;
+    let body='';
+    if(scoreTab==='mine'){
+      const my = state.scores[myId];
+      if(!my||my.rounds.length===0){ body=`<p class="muted">لا توجد جولات مكتملة بعد.</p>`; }
+      else{
+        body = `<div style="overflow-x:auto;"><table class="score-table">
+          <tr><th>الحرف</th><th>إنسان</th><th>حيوان</th><th>نبات</th><th>جماد</th><th>بلاد</th><th>المجموع</th></tr>
+          ${my.rounds.map(r=>`<tr><td style="font-family:'Cairo',sans-serif;font-weight:800;color:var(--gold);">${r.letter}</td>
+            <td>${r.points.human}</td><td>${r.points.animal}</td><td>${r.points.plant}</td><td>${r.points.object}</td><td>${r.points.country}</td>
+            <td class="total">${r.total}</td></tr>`).join('')}
+        </table></div>
+        <p style="margin-top:10px;font-family:'Cairo',sans-serif;font-weight:800;">مجموعك الكلي: <span style="color:var(--gold);">${my.grandTotal}</span></p>`;
+      }
+    } else {
+      const list = Object.keys(state.players).map(pid=>({name:state.players[pid].name, total:(state.scores[pid]||{}).grandTotal||0})).sort((a,b)=>b.total-a.total);
+      body = list.map((p,i)=>`<div class="leader-row"><div style="display:flex;align-items:center;"><span class="leader-rank">${i+1}</span> ${p.name}</div><div style="font-family:'Cairo',sans-serif;font-weight:800;color:var(--gold);">${p.total}</div></div>`).join('') || '<p class="muted">لا يوجد لاعبون بعد.</p>';
+    }
+    return `<div class="card">${tabs}${body}</div>`;
+  }
+  function bindScores(){
+    document.querySelectorAll('.tab-btn').forEach(b=>b.onclick=()=>{ scoreTab=b.dataset.tab; render(true); });
+  }
+
+  return { init, render, stopPolling, set myId(v){myId=v;}, set myName(v){myName=v;}, set roomCode(v){roomCode=v;} };
+})();
+
+/* initial paint */
+render();
+
+})();
+</script>
+</body>
+</html>
