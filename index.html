@@ -202,6 +202,25 @@ async function storageSet(key, value, shared){
   if(!STORAGE_AVAILABLE) return false;
   try{ await db.collection('kv').doc(key).set({ value, updatedAt: Date.now() }); return true; }catch(e){ return false; }
 }
+// Atomically read-modify-write a JSON blob: mutatorFn receives the parsed current value
+// (or null if it doesn't exist yet) and must return the new object to store.
+// This runs as a real Firestore transaction, so two players saving at the same
+// moment can never clobber each other's data (unlike a plain get-then-set).
+async function storageUpdate(key, mutatorFn){
+  if(!STORAGE_AVAILABLE) return null;
+  try{
+    let result = null;
+    await db.runTransaction(async (tx)=>{
+      const ref = db.collection('kv').doc(key);
+      const doc = await tx.get(ref);
+      const current = doc.exists ? JSON.parse(doc.data().value) : null;
+      const next = mutatorFn(current);
+      result = next;
+      tx.set(ref, { value: JSON.stringify(next), updatedAt: Date.now() });
+    });
+    return result;
+  }catch(e){ return null; }
+}
 function storageBanner(){
   if(STORAGE_AVAILABLE) return '';
   return `<div class="card" style="border-color:var(--danger);">
@@ -295,7 +314,7 @@ async function createRoom(name){
     return;
   }
   await addRecentRoom(code, name);
-  currentRoom = { code, name };
+  currentRoom = { code, name, hostId: room.hostId };
   enterRoomScreen();
 }
 
@@ -303,13 +322,18 @@ async function joinRoomByCode(code){
   roomError = '';
   code = (code||'').trim().toUpperCase();
   if(!code){ roomError = 'أدخل رمز الغرفة.'; render(); return; }
-  const raw = await storageGet('room:'+code, true);
-  if(!raw){ roomError = 'لا توجد غرفة بهذا الرمز.'; render(); return; }
-  const room = JSON.parse(raw);
-  room.members[account.id] = account.name;
-  await storageSet('room:'+code, JSON.stringify(room), true);
+  const roomKey = 'room:'+code;
+  const existsRaw = await storageGet(roomKey, true);
+  if(!existsRaw){ roomError = 'لا توجد غرفة بهذا الرمز.'; render(); return; }
+  const merged = await storageUpdate(roomKey, (current)=>{
+    const room = current || JSON.parse(existsRaw);
+    if(!room.members) room.members = {};
+    room.members[account.id] = account.name;
+    return room;
+  });
+  const room = merged || JSON.parse(existsRaw);
   await addRecentRoom(code, room.name);
-  currentRoom = { code, name: room.name };
+  currentRoom = { code, name: room.name, hostId: room.hostId };
   enterRoomScreen();
 }
 
@@ -337,12 +361,11 @@ function stopRoomPolling(){
 
 async function leaveRoom(){
   if(currentRoom){
-    const raw = await storageGet('room:'+currentRoom.code, true);
-    if(raw){
-      const room = JSON.parse(raw);
-      delete room.members[account.id];
-      await storageSet('room:'+currentRoom.code, JSON.stringify(room), true);
-    }
+    await storageUpdate('room:'+currentRoom.code, (current)=>{
+      if(!current) return current;
+      if(current.members) delete current.members[account.id];
+      return current;
+    });
   }
   stopRoomPolling();
   currentRoom = null; roomLive = null;
@@ -365,6 +388,7 @@ function enterGame(gameId){
     LG.myId = account.id;
     LG.myName = account.name;
     LG.roomCode = currentRoom.code;
+    LG.isAdmin = !!(currentRoom.hostId && currentRoom.hostId === account.id);
     render();       // paint the game shell (creates #gameRoot) first...
     LG.init();       // ...then let the game module load its state into it
   }
@@ -547,7 +571,7 @@ const LG = (function(){
   const LETTERS = ['ا','ب','ت','ث','ج','ح','خ','د','ذ','ر','ز','س','ش','ص','ض','ط','ظ','ع','غ','ف','ق','ك','ل','م','ن','ه','و','ي'];
   const COOLDOWN_MS = 30000;
 
-  let myId=null, myName='', roomCode='';
+  let myId=null, myName='', roomCode='', isAdmin=false;
   let state = defaultState();
   let pollTimer = null;
   let scoreTab = 'mine';
@@ -556,7 +580,7 @@ const LG = (function(){
   let draftTimer = null;
 
   function defaultState(){
-    return { players:{}, status:'idle', letter:null, usedLetters:[], entries:{}, reviewPoints:{}, scores:{}, autoCorrect:true, cooldownEndsAt:null, chooserName:null, updatedAt:Date.now() };
+    return { players:{}, status:'idle', letter:null, usedLetters:[], entries:{}, reviewPoints:{}, scores:{}, autoCorrect:true, cooldownEndsAt:null, chooserName:null, lastRoundSummary:null, updatedAt:Date.now() };
   }
   function key(){ return 'letters_game:' + roomCode; }
 
@@ -585,11 +609,18 @@ const LG = (function(){
   function stopPolling(){ if(pollTimer) clearInterval(pollTimer); pollTimer = null; }
 
   async function pickLetter(letter){
-    await loadState(false);
-    if(state.status !== 'idle'){ render(true); return; }
-    state.status='playing'; state.letter=letter; state.usedLetters.push(letter);
-    state.entries={}; state.reviewPoints={}; state.chooserName=myName;
-    await saveState(); render(true);
+    if(!isAdmin) return;
+    const next = await storageUpdate(key(), (current)=>{
+      const base = current || state;
+      if(base.status !== 'idle') return base;
+      base.status='playing'; base.letter=letter;
+      base.usedLetters = (base.usedLetters||[]).concat([letter]);
+      base.entries={}; base.reviewPoints={}; base.chooserName=myName;
+      base.updatedAt = Date.now();
+      return base;
+    });
+    if(next) state = next;
+    render(true);
   }
   function onDraftChange(catKey,val){
     myDraft[catKey]=val;
@@ -598,28 +629,48 @@ const LG = (function(){
     updateMyStopButton();
   }
   async function pushMyEntry(){
-    if(!state.entries) state.entries={};
     const done = CATS.every(c=>(myDraft[c.key]||'').trim().length>0);
-    state.entries[myId] = Object.assign({}, myDraft, {done});
-    await saveState();
+    const myEntry = Object.assign({}, myDraft, {done});
+    const next = await storageUpdate(key(), (current)=>{
+      const base = current || defaultState();
+      if(!base.entries) base.entries = {};
+      base.entries[myId] = myEntry;
+      if(!base.players) base.players = {};
+      base.players[myId] = { name: myName };
+      base.updatedAt = Date.now();
+      return base;
+    });
+    if(next) state = next;
   }
   function updateMyStopButton(){
     const btn = document.getElementById('stopBtn'); if(!btn) return;
     btn.disabled = !CATS.every(c=>(myDraft[c.key]||'').trim().length>0);
   }
   async function requestStop(){
-    await pushMyEntry(); await loadState(false);
-    if(state.status !== 'playing'){ render(true); return; }
-    state.status='reviewing'; state.reviewPoints={};
-    Object.keys(state.players).forEach(pid=>{ state.reviewPoints[pid]={}; CATS.forEach(c=>state.reviewPoints[pid][c.key]=null); });
-    await saveState(); render(true);
+    await pushMyEntry();
+    const next = await storageUpdate(key(), (current)=>{
+      const base = current || state;
+      if(base.status !== 'playing') return base; // someone else already stopped it
+      base.status = 'reviewing';
+      base.reviewPoints = {};
+      Object.keys(base.players||{}).forEach(pid=>{
+        base.reviewPoints[pid] = {};
+        CATS.forEach(c=>base.reviewPoints[pid][c.key]=null);
+      });
+      base.updatedAt = Date.now();
+      return base;
+    });
+    if(next) state = next;
+    render(true);
   }
   function cyclePoint(pid,catKey){
+    if(!isAdmin) return;
     const cur = state.reviewPoints[pid][catKey];
     const next = cur===null||cur===undefined?10:(cur===10?5:(cur===5?0:10));
     state.reviewPoints[pid][catKey]=next; saveState(); render(true);
   }
   async function runAutoCorrect(){
+    if(!isAdmin) return;
     const btn = document.getElementById('autoBtn');
     if(btn){ btn.disabled=true; btn.textContent='جارِ التصحيح...'; }
     try{
@@ -652,29 +703,51 @@ const LG = (function(){
     }
   }
   async function confirmResults(){
+    if(!isAdmin) return;
     const anyNull = Object.values(state.reviewPoints).some(p=>CATS.some(c=>p[c.key]===null||p[c.key]===undefined));
     if(anyNull){ if(!confirm('لا تزال هناك خانات غير مصححة (ستُحتسب صفرًا). اعتماد الآن؟')) return; }
-    Object.keys(state.players).forEach(pid=>{
-      const pts = state.reviewPoints[pid]||{};
-      const entry = state.entries[pid]||{human:'',animal:'',plant:'',object:'',country:''};
-      let total=0; CATS.forEach(c=>total+=(pts[c.key]||0));
-      if(!state.scores[pid]) state.scores[pid]={rounds:[],grandTotal:0};
-      state.scores[pid].rounds.push({ letter: state.letter,
-        entries:{human:entry.human||'',animal:entry.animal||'',plant:entry.plant||'',object:entry.object||'',country:entry.country||''},
-        points:{human:pts.human||0,animal:pts.animal||0,plant:pts.plant||0,object:pts.object||0,country:pts.country||0}, total });
-      state.scores[pid].grandTotal += total;
+    const letterPlayed = state.letter;
+    const reviewSnapshot = JSON.parse(JSON.stringify(state.reviewPoints));
+    const entriesSnapshot = JSON.parse(JSON.stringify(state.entries));
+    const next = await storageUpdate(key(), (current)=>{
+      const base = current || state;
+      const roundPlayers = {};
+      Object.keys(base.players||{}).forEach(pid=>{
+        const pts = reviewSnapshot[pid]||{};
+        const entry = entriesSnapshot[pid]||{human:'',animal:'',plant:'',object:'',country:''};
+        let total=0; CATS.forEach(c=>total+=(pts[c.key]||0));
+        if(!base.scores) base.scores={};
+        if(!base.scores[pid]) base.scores[pid]={rounds:[],grandTotal:0};
+        const roundRecord = { letter: letterPlayed,
+          entries:{human:entry.human||'',animal:entry.animal||'',plant:entry.plant||'',object:entry.object||'',country:entry.country||''},
+          points:{human:pts.human||0,animal:pts.animal||0,plant:pts.plant||0,object:pts.object||0,country:pts.country||0}, total };
+        base.scores[pid].rounds.push(roundRecord);
+        base.scores[pid].grandTotal += total;
+        roundPlayers[pid] = { name: (base.players[pid]||{}).name||'؟', total, grandTotal: base.scores[pid].grandTotal };
+      });
+      base.lastRoundSummary = { letter: letterPlayed, players: roundPlayers };
+      base.status='cooldown'; base.letter=null; base.entries={}; base.reviewPoints={}; base.cooldownEndsAt=Date.now()+COOLDOWN_MS;
+      base.updatedAt = Date.now();
+      return base;
     });
-    state.status='cooldown'; state.letter=null; state.entries={}; state.reviewPoints={}; state.cooldownEndsAt=Date.now()+COOLDOWN_MS;
+    if(next) state = next;
     myDraft = {human:'',animal:'',plant:'',object:'',country:''};
-    await saveState(); render(true);
+    render(true);
   }
   async function endCooldown(){
-    await loadState(false);
-    if(state.status!=='cooldown'){ render(true); return; }
-    state.status='idle'; state.cooldownEndsAt=null; await saveState(); render(true);
+    if(!isAdmin) return;
+    const next = await storageUpdate(key(), (current)=>{
+      const base = current || state;
+      if(base.status!=='cooldown') return base;
+      base.status='idle'; base.cooldownEndsAt=null; base.updatedAt=Date.now();
+      return base;
+    });
+    if(next) state = next;
+    render(true);
   }
-  async function toggleAutoCorrect(){ state.autoCorrect=!state.autoCorrect; await saveState(); render(true); }
+  async function toggleAutoCorrect(){ if(!isAdmin) return; state.autoCorrect=!state.autoCorrect; await saveState(); render(true); }
   async function resetGame(){
+    if(!isAdmin) return;
     if(!confirm('سيتم مسح جميع النقاط والحروف المستخدمة (سيبقى اللاعبون). متأكد؟')) return;
     const players=state.players, autoCorrect=state.autoCorrect;
     state = defaultState(); state.players=players; state.autoCorrect=autoCorrect;
@@ -690,7 +763,7 @@ const LG = (function(){
     lastStructureKey = structureKey;
     let inner = `
       <div class="card" style="display:flex; justify-content:space-between; align-items:center;">
-        <h3>🔤 لعبة الحروف</h3>
+        <h3>🔤 لعبة الحروف ${isAdmin?'<span style="color:var(--gold); font-size:12px;">👑 أنت المسؤول</span>':''}</h3>
         <button class="btn btn-ghost" id="backRoomBtn">↩ رجوع للغرفة</button>
       </div>
       <div id="screenSlot"></div>
@@ -711,8 +784,17 @@ const LG = (function(){
     const used = state.usedLetters||[];
     const remaining = LETTERS.filter(l=>!used.includes(l));
     const names = Object.values(state.players).map(p=>p.name);
+    if(!isAdmin){
+      return `
+      <div class="card">
+        <h3>⏳ بانتظار المسؤول</h3>
+        <p class="muted">المسؤول (${state.chooserName || 'مضيف الغرفة'}) سيختار حرف الجولة التالية قريبًا.</p>
+        <p class="muted">اللاعبون (${names.length}): ${names.join('، ')||'—'}</p>
+      </div>`;
+    }
     return `
     <div class="card">
+      <p class="muted" style="margin:0 0 10px; font-weight:700; color:var(--gold);">👑 أنت المسؤول عن هذه الجولة</p>
       <div class="toggle-row" style="margin-bottom:12px;">
         <div><h3>الإعدادات</h3><p class="muted">التصحيح التلقائي بالذكاء الاصطناعي</p></div>
         <label class="switch"><input type="checkbox" id="autoToggle" ${state.autoCorrect?'checked':''}><span class="slider"></span></label>
@@ -769,32 +851,61 @@ const LG = (function(){
       const entry=(state.entries||{})[pid]||{}; const pts=(state.reviewPoints||{})[pid]||{}; const name=state.players[pid].name;
       const cells = CATS.map(c=>{
         const val=pts[c.key]; const cls=val===10?'p10':(val===5?'p5':(val===0?'p0':''));
-        return `<td><div style="font-size:12px;margin-bottom:4px;">${entry[c.key]||'<span class="muted">(فارغ)</span>'}</div><span class="point-badge ${cls}" data-pid="${pid}" data-cat="${c.key}">${val===null||val===undefined?'—':val}</span></td>`;
+        const badge = isAdmin
+          ? `<span class="point-badge ${cls}" data-pid="${pid}" data-cat="${c.key}">${val===null||val===undefined?'—':val}</span>`
+          : `<span class="point-badge ${cls}" style="cursor:default;">${val===null||val===undefined?'—':val}</span>`;
+        return `<td><div style="font-size:12px;margin-bottom:4px;">${entry[c.key]||'<span class="muted">(فارغ)</span>'}</div>${badge}</td>`;
       }).join('');
       return `<tr><td class="wordcell" style="font-weight:700;">${name}</td>${cells}</tr>`;
     }).join('');
-    return `
-    <div class="card">
-      <h3>مراجعة حرف "${state.letter}"</h3>
-      <p class="muted">اضغط أي شارة نقاط لتغييرها (0 ↔ 5 ↔ 10).</p>
-      <div style="overflow-x:auto;"><table class="review"><tr><th>اللاعب</th>${catHeaders}</tr>${rows}</table></div>
-    </div>
+    const controls = isAdmin ? `
     <div class="card">
       ${state.autoCorrect?`<button class="btn btn-ghost btn-block" id="autoBtn" style="margin-bottom:10px;">تصحيح تلقائي بالذكاء الاصطناعي</button>`:''}
       <button class="btn btn-primary btn-block" id="confirmBtn">اعتماد النتائج والمتابعة</button>
+    </div>` : `
+    <div class="card" style="text-align:center;">
+      <p class="muted">⏳ بانتظار المسؤول ليصحح الإجابات ويعتمد النتائج...</p>
     </div>`;
+    return `
+    <div class="card">
+      <h3>مراجعة حرف "${state.letter}"</h3>
+      <p class="muted">${isAdmin?'اضغط أي شارة نقاط لتغييرها (0 ↔ 5 ↔ 10).':'المسؤول يقوم بالتصحيح الآن.'}</p>
+      <div style="overflow-x:auto;"><table class="review"><tr><th>اللاعب</th>${catHeaders}</tr>${rows}</table></div>
+    </div>
+    ${controls}`;
   }
   function bindReview(){
-    document.querySelectorAll('.point-badge').forEach(b=>b.onclick=()=>cyclePoint(b.dataset.pid,b.dataset.cat));
+    document.querySelectorAll('.point-badge[data-pid]').forEach(b=>b.onclick=()=>cyclePoint(b.dataset.pid,b.dataset.cat));
     const a=document.getElementById('autoBtn'); if(a) a.onclick=runAutoCorrect;
-    document.getElementById('confirmBtn').onclick = confirmResults;
+    const c=document.getElementById('confirmBtn'); if(c) c.onclick=confirmResults;
   }
 
   function screenCooldown(){
-    return `<div class="card" style="text-align:center;">
+    const summary = state.lastRoundSummary;
+    let summaryCard = '';
+    if(summary){
+      const rows = Object.values(summary.players).sort((a,b)=>b.total-a.total).map(p=>`
+        <tr><td class="wordcell" style="font-weight:700;">${p.name}</td>
+          <td class="total">${p.total}</td>
+          <td style="color:var(--gold); font-weight:700;">${p.grandTotal}</td>
+        </tr>`).join('');
+      summaryCard = `
+      <div class="card">
+        <h3>نتائج حرف "${summary.letter}"</h3>
+        <div style="overflow-x:auto;"><table class="score-table">
+          <tr><th>اللاعب</th><th>نقاط الجولة</th><th>المجموع الكلي</th></tr>
+          ${rows}
+        </table></div>
+      </div>`;
+    }
+    const controlCard = isAdmin
+      ? `<button class="btn btn-primary btn-block" id="readyBtn" style="margin-top:14px;" disabled>اختيار حرف جديد</button>`
+      : `<p class="muted" style="margin-top:14px;">⏳ بانتظار المسؤول ليختار الحرف التالي.</p>`;
+    return `${summaryCard}
+    <div class="card" style="text-align:center;">
       <h3>تم اعتماد النتائج ✅</h3><p class="muted">استعدوا للحرف التالي...</p>
       <div class="countdown" id="cdNum">--</div>
-      <button class="btn btn-primary btn-block" id="readyBtn" style="margin-top:14px;" disabled>اختيار حرف جديد</button>
+      ${controlCard}
     </div>`;
   }
   function bindCooldown(){
@@ -803,7 +914,10 @@ const LG = (function(){
       const remain = Math.max(0, Math.ceil((state.cooldownEndsAt-Date.now())/1000));
       const numEl = document.getElementById('cdNum'); if(!numEl){ clearInterval(iv); return; }
       numEl.textContent = remain;
-      if(remain<=0){ btn.disabled=false; btn.textContent='اختيار حرف جديد'; btn.onclick=endCooldown; clearInterval(iv); }
+      if(remain<=0){
+        if(btn){ btn.disabled=false; btn.textContent='اختيار حرف جديد'; btn.onclick=endCooldown; }
+        clearInterval(iv);
+      }
     }
     const iv = setInterval(tick,250); tick();
   }
@@ -836,7 +950,7 @@ const LG = (function(){
     document.querySelectorAll('.tab-btn').forEach(b=>b.onclick=()=>{ scoreTab=b.dataset.tab; render(true); });
   }
 
-  return { init, render, stopPolling, set myId(v){myId=v;}, set myName(v){myName=v;}, set roomCode(v){roomCode=v;} };
+  return { init, render, stopPolling, set myId(v){myId=v;}, set myName(v){myName=v;}, set roomCode(v){roomCode=v;}, set isAdmin(v){isAdmin=v;} };
 })();
 
 /* initial paint */
