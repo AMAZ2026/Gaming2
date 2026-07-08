@@ -548,7 +548,7 @@ const LG = (function(){
   const COOLDOWN_MS = 30000;
 
   let myId=null, myName='', roomCode='';
-  let state = null;
+  let state = defaultState();
   let pollTimer = null;
   let scoreTab = 'mine';
   let lastStructureKey = null;
@@ -563,7 +563,7 @@ const LG = (function(){
   async function loadState(force){
     const raw = await storageGet(key(), true);
     if(raw){ try{ state = JSON.parse(raw); }catch(e){ state = defaultState(); } }
-    else if(!state){ state = defaultState(); }
+    else{ state = defaultState(); }
     ensureMe();
     render(force);
   }
